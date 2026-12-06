@@ -1,0 +1,12 @@
+# Archives produced by scripts/backup.sh contain secrets.
+/backups/
+*.tar.gz
+*.zip
+
+# Editor and OS files
+.DS_Store
+*.swp
+*~
+
+# Local tooling
+node_modules/

@@ -1,0 +1,39 @@
+name: Bug report
+description: A script, unit file, or doc page does the wrong thing
+body:
+  - type: checkboxes
+    attributes:
+      label: Before you file
+      options:
+        - label: I searched the open issues and the troubleshooting guide
+          required: true
+        - label: This report has no tokens, backups, tailnet names, or personal data
+          required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you ran and what you saw. Paste command output with secrets removed.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Script version
+      description: Output of `scripts/health-check.sh --version`, or the doc page you followed.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS
+      placeholder: Raspberry Pi OS Lite, Debian 13, 64-bit
+    validations:
+      required: true

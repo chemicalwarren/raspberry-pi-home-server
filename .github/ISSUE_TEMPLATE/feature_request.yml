@@ -1,0 +1,30 @@
+name: Feature request
+description: A change to the scripts, units, or docs
+body:
+  - type: checkboxes
+    attributes:
+      label: Before you file
+      options:
+        - label: This request has no personal data and does not depend on a paid service
+          required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you cannot do with the repository today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The behavior you want, including the default when a flag is omitted.
+    validations:
+      required: true
+  - type: textarea
+    id: safety
+    attributes:
+      label: Safety
+      description: What the change must not do unless a flag asks for it.
+    validations:
+      required: false

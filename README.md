@@ -1,68 +1,137 @@
 # Raspberry Pi Home Server
 
-This is the always-on Raspberry Pi 5 that handles two jobs on my home network: blocking ads and trackers at DNS, and bringing a Ring alarm and cameras into Apple HomeKit. I reach the box remotely with Tailscale, and a weekly health check tells me whether the important services are still up.
+[![CI](https://github.com/chemicalwarren/raspberry-pi-home-server/actions/workflows/ci.yml/badge.svg)](https://github.com/chemicalwarren/raspberry-pi-home-server/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-The machine runs Raspberry Pi OS Lite (64-bit, Debian 13 Trixie) from a 32 GB microSD card. The previous card developed write errors, so this is a replacement install.
+A Raspberry Pi 5 on Debian 13 that does two jobs for a home network, plus
+the scripts and runbooks that keep it that way.
 
-## What's running
+Pi-hole blocks ads and trackers at DNS. Homebridge brings a Ring alarm and
+cameras into Apple Home. Tailscale is how you reach the admin UIs and SSH
+when you are away. A weekly health check and a weekly backup run from
+systemd. Nothing here needs a paid service, an API key, or a secret stored
+in the repository.
 
-- **Pi-hole** — network-wide DNS ad and tracker blocking. As of early December 2026: Core v6.6, Web v6.6.1, FTL v6.9. Upstream DNS is dnscrypt-proxy to Quad9 over DNS-over-HTTPS. Pi-hole's own DHCP server is off; the home mesh router forwards DNS to the Pi. It listens on IPv4 and IPv6, with blocking enabled.
-- **Homebridge** — official Linux apt package (`hb-service`, systemd unit `homebridge`), not Docker and not Home Assistant. Homebridge 2.5.1 with homebridge-config-ui-x 5.30.2. Plugins: homebridge-ring 14.3.0 on a child bridge, homebridge-dummy 2.1.6, and @homebridge-plugins/homebridge-updater 3.1.15. mDNS is advertised with avahi. The config UI uses the default port 8581. Scheduled instance backups run daily and are kept for 7 days.
-- **Tailscale** — remote access to the admin UIs and SSH when I am not on the home network.
-- **unattended-upgrades** — automatic Debian package updates for the OS.
-
-Enabled Pi-hole blocklists: StevenBlack, HaGeZi TIF medium, HaGeZi Pro++, OISD big, AdGuard DNS, 1Hosts Lite, and HaGeZi native lists for Samsung, LG, Roku, Amazon, and Windows/Office.
-
-After the router started using the Pi for DNS, a public ad-block test went from very little blocked to about 96%. In a later window of about 21 hours, roughly 21% of queries were blocked.
-
-## How it fits together
-
-Phones, laptops, and other devices on the LAN use the router as their DNS server. The router forwards those queries to Pi-hole, which filters them and asks Quad9 (via dnscrypt-proxy) for what it does not already know.
-
-Homebridge stays on the same Pi and talks to Ring, then exposes the alarm and cameras as HomeKit accessories. Apple Home talks to Homebridge on the local network; I do not run Home Assistant.
-
-Tailscale is only for reaching the Pi when I am away. It is not part of the ad-blocking or HomeKit path.
-
-## Health checks
-
-`scripts/health-check.sh` is meant to be run on the Pi. It does not change anything. It prints:
-
-- uptime
-- SoC temperature and throttling flags (`vcgencmd`)
-- disk use
-- whether `pihole-FTL`, `homebridge`, and `tailscaled` are active
-- how many apt updates are pending
-
-I run that as a weekly check. The script exits non-zero if a watched service is down or a check cannot be completed.
-
-## Lessons learned
-
-In December 2026 an apt upgrade of the official `homebridge` package, from 2.0.23 to 2.0.28, shipped Node.js v26.14.0 under `/opt/homebridge`. homebridge-ring 14.3.0 declares `engines.node` as `^20 || ^22 || ^24` and warned that v26.14.0 does not satisfy that.
-
-After the upgrade, the Ring plugin could not authenticate with Ring. Generating a new refresh token under Node 26 produced a bad short token (only a host id, no refresh token), and the plugin's token UI hit an EPIPE. Homebridge itself stayed up and still answered HomeKit, so the accessories looked present, but they could not talk to Ring's servers. Alarm mode changes from Apple Home stopped working, and any HomeKit scene that depends on the alarm failed too.
-
-The fix was to roll the apt package back to `homebridge` 2.0.23, which bundles Node v24.22.2, then pin it:
-
-```bash
-sudo apt-get install -y --allow-downgrades homebridge=2.0.23
-sudo apt-mark hold homebridge
+```mermaid
+flowchart LR
+  clients[LAN devices] --> router[Mesh router]
+  router -->|DNS| pihole[Pi-hole]
+  pihole --> proxy[dnscrypt-proxy]
+  proxy -->|DoH| quad9[Quad9]
+  home[Apple Home] -->|HAP and mDNS| hb[Homebridge]
+  hb --> ring[Ring]
+  remote[Remote admin] -->|Tailscale| pi[The Pi]
 ```
 
-I also turned off unattended auto-updates in the Homebridge updater plugin (`autoUpdateNode`, `autoUpdateNpm`, `autoUpdateHomebridge`, `autoUpdateHomebridgeUI`, `autoUpdatePlugins`), set `autoUpdateSkipMajorVersions` to true, and set Config UI `nodeUpdatePolicy` to `"none"`. Update checks and notifications can stay on; the risk was applying major upgrades unattended.
+DNS and HomeKit stay on the LAN. Tailscale is only the remote admin path.
+The longer version, with failure domains and the version table, is
+[docs/architecture.md](docs/architecture.md).
 
-With Node 24 in place, a new Ring refresh token generated and saved correctly. Ring connected again (6 cameras and 17 devices). The apt hold stays until homebridge-ring supports Node 26.
+## Features
 
-Takeaway: a package that bundles a newer Node can break a plugin even when the plugin itself was not updated. Pin the runtime the plugin actually supports, and do not let an updater jump major Node versions on its own.
+- Pi-hole v6 with dnscrypt-proxy sending upstream queries to Quad9 over
+  DNS-over-HTTPS. The router's DHCP server stays in charge and forwards DNS
+  to the Pi.
+- Homebridge from the official apt package, with homebridge-ring on a child
+  bridge, not in Docker and not inside Home Assistant.
+- An apt hold on `homebridge` so a package update cannot swap the bundled
+  Node out from under homebridge-ring. That happened: package 2.0.28 shipped
+  Node.js v26.14.0, Ring authentication broke, and the package was rolled
+  back to 2.0.23 (Node.js v24.22.2) and held.
+- Tailscale for SSH and the admin UIs, with a firewall that keeps HomeKit
+  on the LAN.
+- A read-only health check with text and JSON output, a backup and restore
+  pair, and an update script that refuses to upgrade `homebridge` unless you
+  ask for that by name.
+- Shellcheck, shfmt, markdownlint, JSON validation, and bats tests on every
+  push, using GitHub-hosted runners.
 
-Related housekeeping I kept in place after the rollback: Ring debug logging stays off, and `avoidSnapshotBatteryDrain` is enabled so HomeKit snapshot polling is easier on battery cameras.
+## Quick start
 
-## What's in this repo
+On a workstation:
 
-- `README.md` — this write-up
-- `scripts/health-check.sh` — the on-box health check described above
-- `homebridge-config.example.json` — a sanitized example of the Homebridge layout and the updater / Ring settings from the fix. Every secret is an obvious placeholder. Do not treat it as a live config.
-- `LICENSE` — MIT
+```bash
+git clone https://github.com/chemicalwarren/raspberry-pi-home-server.git
+cd raspberry-pi-home-server
+make test
+```
+
+On the Pi, after the install guides:
+
+```bash
+sudo ./scripts/health-check.sh
+sudo ./scripts/backup.sh --dry-run
+sudo ./scripts/update.sh
+sudo ./scripts/bootstrap.sh --apply --enable-timers
+```
+
+The health check only reports. Backup writes an archive and deletes old
+ones only with `--prune`. Update and bootstrap change the system only with
+`--apply`. Restore changes the system only with `--apply`.
+
+Install order:
+
+1. [Pi-hole and Quad9](docs/install-pihole.md)
+2. [Homebridge, Ring, and the Node pin](docs/install-homebridge.md)
+3. [Tailscale](docs/install-tailscale.md)
+4. [SSH, unattended upgrades, and the firewall](docs/security.md)
+5. [Timers, backup, and restore](docs/operations.md)
+
+## This stack
+
+| Piece | What is pinned or recorded |
+| --- | --- |
+| OS | Raspberry Pi OS Lite, 64-bit, Debian 13, 32 GB card |
+| Pi-hole | Core v6.6, Web v6.6.1, FTL v6.9, early December 2026 |
+| Upstream DNS | dnscrypt-proxy to Quad9 over DoH |
+| Homebridge apt | `2.0.23` held, Node.js v24.22.2, Homebridge 2.5.0, Config UI X 5.30.0 |
+| Plugins | homebridge-ring 14.3.0, homebridge-dummy 2.1.6, homebridge-updater 3.1.15 |
+| Rolled back | apt `2.0.28`, Node.js v26.14.0, Homebridge 2.5.1, Config UI X 5.30.2 |
+
+The example addresses are `192.168.1.2` for the Pi and `192.168.1.1` for
+the router. The example tailnet host is
+`raspberrypi.example-tailnet.ts.net`. The sanitized Homebridge layout is
+[homebridge-config.example.json](homebridge-config.example.json). Every
+secret in it is a `REPLACE_WITH_*` placeholder.
+
+Blocklists, the child-bridge layout, and the updater settings that must
+stay off are in the install and rollback guides. The lesson, short version:
+a package that bundles Node can break a plugin that was not upgraded. Pin
+the runtime the plugin declares, and do not let an updater jump major Node
+versions on its own.
+
+## Repository layout
+
+```text
+.
+├── docs/                  architecture, install, security, operations
+├── scripts/               health check, backup, restore, update, bootstrap
+├── systemd/               weekly health-check and backup units
+├── tests/                 bats tests and command mocks
+├── homebridge-config.example.json
+├── Makefile               lint and test targets
+└── .github/workflows/     shellcheck, shfmt, JSON, markdownlint, bats
+```
+
+## Documentation
+
+| Page | Use it when |
+| --- | --- |
+| [Architecture](docs/architecture.md) | You want the data flow and the version table |
+| [Install Pi-hole](docs/install-pihole.md) | You are building the DNS path |
+| [Install Homebridge](docs/install-homebridge.md) | You are building the Ring bridge |
+| [Install Tailscale](docs/install-tailscale.md) | You want remote admin |
+| [Security](docs/security.md) | You are locking down SSH, upgrades, and inbound traffic |
+| [Operations](docs/operations.md) | You are running the scripts and the timers |
+| [Update and rollback](docs/update-rollback.md) | You are about to run apt, or Ring just broke |
+| [Troubleshooting](docs/troubleshooting.md) | A service is up and the feature is not |
+
+## Contributing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) covers the lint and test commands and the
+privacy rules. [SECURITY.md](SECURITY.md) is the vulnerability report path.
+The code of conduct is [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+[MIT](LICENSE). Copyright (c) 2026 the repository author.
