@@ -1,0 +1,54 @@
+{
+  "bridge": {
+    "name": "Homebridge",
+    "username": "REPLACE_WITH_BRIDGE_USERNAME",
+    "port": 51826,
+    "pin": "REPLACE_WITH_SETUP_PIN"
+  },
+  "accessories": [],
+  "platforms": [
+    {
+      "platform": "config",
+      "name": "Config",
+      "port": 8581,
+      "nodeUpdatePolicy": "none"
+    },
+    {
+      "platform": "Ring",
+      "refreshToken": "REPLACE_WITH_RING_REFRESH_TOKEN",
+      "debug": false,
+      "avoidSnapshotBatteryDrain": true,
+      "hideDoorbellSwitch": true,
+      "_bridge": {
+        "name": "Ring",
+        "username": "REPLACE_WITH_CHILD_BRIDGE_USERNAME",
+        "port": 51827
+      }
+    },
+    {
+      "platform": "HomebridgeDummy",
+      "accessories": [
+        {
+          "name": "Example Switch",
+          "type": "switch"
+        }
+      ]
+    },
+    {
+      "platform": "HomebridgeUpdater",
+      "autoUpdateNode": false,
+      "autoUpdateNpm": false,
+      "autoUpdateHomebridge": false,
+      "autoUpdateHomebridgeUI": false,
+      "autoUpdatePlugins": false,
+      "autoUpdateSkipMajorVersions": true,
+      "autoRestartAfterUpdates": false,
+      "allowDirectNpmUpdates": false,
+      "checkNodeUpdates": true,
+      "checkNpmUpdates": true,
+      "checkHomebridgeUpdates": true,
+      "checkHomebridgeUIUpdates": true,
+      "checkPluginUpdates": true
+    }
+  ]
+}
