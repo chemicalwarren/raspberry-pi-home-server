@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly Pi home server health check
+
+[Timer]
+OnCalendar=Sun *-*-* 06:30:00
+Persistent=true
+RandomizedDelaySec=15min
+
+[Install]
+WantedBy=timers.target
